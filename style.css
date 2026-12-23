@@ -68,48 +68,25 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.chaos-block {
+.stats-mini {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.chaos-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
   gap: 8px;
-  font-size: 12px;
 }
 
-.phase-badge {
-  display: inline-block;
-  padding: 2px 8px;
+.stat-pill {
+  padding: 4px 12px;
   border-radius: 999px;
-  background: #e9e3d5;
-  color: #3d362d;
-  font-weight: 700;
-}
-
-.chaos-percent {
+  background: #ede6d6;
   color: var(--muted);
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
 }
 
-.chaos-track {
-  width: 100%;
-  height: 10px;
-  border-radius: 999px;
-  background: #e4ddd0;
-  overflow: hidden;
-}
-
-.chaos-fill {
-  width: 0%;
-  height: 100%;
-  background: linear-gradient(90deg, #4b8b6f 0%, #d49b27 55%, #c0392b 100%);
-  transition: width 0.4s ease;
+.stat-pill strong {
+  color: var(--ink);
+  font-size: 15px;
 }
 
 .controls-mini {
@@ -131,41 +108,6 @@ body {
 
 .icon-btn:hover {
   background: #f5f0e6;
-}
-
-/* 設定バー */
-.settings-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 18px;
-  align-items: center;
-  justify-content: center;
-  padding: 8px 14px;
-  background: rgba(255, 253, 247, 0.72);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.setting-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.setting-item input[type="range"] {
-  width: 96px;
-  accent-color: var(--accent);
-}
-
-.setting-item select {
-  padding: 4px 8px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #fff;
-  color: var(--ink);
-  font-size: 12px;
 }
 
 /* ステージ */
@@ -203,7 +145,7 @@ body {
 .curtain-left { left: 0; }
 .curtain-right { right: 0; }
 
-/* 校長先生と演台 */
+/* 校長先生と演台（静止表示・腰から上のみ見せる） */
 .principal-wrap {
   position: relative;
   z-index: 2;
@@ -220,18 +162,18 @@ body {
   z-index: 1;
   width: 360px;
   height: 270px;
-  overflow: hidden;      /* 腰より下を隠して、演台の下や半透明の字幕に足が透けないようにする */
-  margin-bottom: -6px;   /* 演台の天板の裏に少しだけ潜らせる */
+  overflow: hidden;
+  margin-bottom: -6px;
 }
 
 .portrait {
   position: absolute;
-  top: 6px;              /* 頭が切れない位置に固定 */
+  top: 6px;
   bottom: auto;
   left: 50%;
   transform: translateX(-50%);
   width: auto;
-  height: 580px;         /* 全身画像を大きく表示し、腰より下を演台の裏へ落とす */
+  height: 580px;
   max-width: none;
   max-height: none;
   user-select: none;
@@ -330,7 +272,6 @@ body {
 
 .subtitle-meta {
   display: flex;
-  justify-content: space-between;
   align-items: center;
   margin-bottom: 8px;
   font-size: 12px;
@@ -342,11 +283,6 @@ body {
   font-weight: 700;
   padding: 2px 10px;
   border-radius: 999px;
-}
-
-.char-badge {
-  color: rgba(255, 253, 245, 0.72);
-  font-variant-numeric: tabular-nums;
 }
 
 .subtitle-text {
@@ -507,7 +443,7 @@ body {
 
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 10px;
   margin: 18px 0;
 }
@@ -515,7 +451,7 @@ body {
 .stats-grid > div {
   background: #f5efe2;
   border-radius: 12px;
-  padding: 10px;
+  padding: 10px 8px;
 }
 
 .stats-grid dt {
@@ -526,8 +462,9 @@ body {
 
 .stats-grid dd {
   margin: 0;
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 800;
+  font-variant-numeric: tabular-nums;
 }
 
 .quote-box {
@@ -579,9 +516,10 @@ body {
     gap: 10px;
   }
 
-  .chaos-block {
+  .stats-mini {
     grid-column: 1 / -1;
     order: 3;
+    justify-content: flex-start;
   }
 
   .curtain {
@@ -589,8 +527,13 @@ body {
   }
 
   .portrait-stack {
-    width: 220px;
-    height: 280px;
+    width: 280px;
+    height: 220px;
+  }
+
+  .portrait {
+    top: 4px;
+    height: 470px;
   }
 
   .subtitle-text {
@@ -600,5 +543,9 @@ body {
   .giveup-btn {
     width: 100%;
     padding: 14px 24px;
+  }
+
+  .stats-grid {
+    grid-template-columns: 1fr;
   }
 }
