@@ -217,31 +217,23 @@ body {
 
 .portrait-stack {
   position: relative;
-  width: 280px;
-  height: 300px;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-}
-
-.principal-wrap.is-speaking .portrait-stack {
-  animation: gentleNod 2.6s ease-in-out infinite;
-}
-
-@keyframes gentleNod {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(3px); }
+  z-index: 1;
+  width: 360px;
+  height: 270px;
+  overflow: hidden;      /* 腰より下を隠して、演台の下や半透明の字幕に足が透けないようにする */
+  margin-bottom: -6px;   /* 演台の天板の裏に少しだけ潜らせる */
 }
 
 .portrait {
   position: absolute;
-  bottom: -18px;
+  top: 6px;              /* 頭が切れない位置に固定 */
+  bottom: auto;
   left: 50%;
   transform: translateX(-50%);
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
-  object-position: bottom center;
+  width: auto;
+  height: 580px;         /* 全身画像を大きく表示し、腰より下を演台の裏へ落とす */
+  max-width: none;
+  max-height: none;
   user-select: none;
   pointer-events: none;
 }
