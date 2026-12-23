@@ -22,6 +22,13 @@
   const BRIDGE_START_PROB = 0.22;      // 文頭を繋ぎ言葉にする確率
   const CONTINUE_PAST_END_PROB = 0.20; // 「。」で終わらずそのまま話を続ける確率
 
+  // 文の長さ制御（強制切断せず、ソフトリミット後に敬体で自然に着地させる）
+  const MIN_TOKENS = 10;
+  const SOFT_MAX_MIN = 28;
+  const SOFT_MAX_RANGE = 14;
+  const HARD_MAX_TOKENS = 68;
+  const MAX_GEN_ATTEMPTS = 40;
+
   // 画像が読み込めないときの仮イラスト（SVG）
   const createFallbackSvg = (isOpen) => {
     const mouth = isOpen
@@ -91,10 +98,49 @@
   attachPortrait(el.mouthCloseImg, IMAGE_PATHS.close, false);
   attachPortrait(el.mouthOpenImg, IMAGE_PATHS.open, true);
 
-  // --- マルコフ連鎖モデル構築（単一モデルで常に一定） ---
+  // --- 敬体判定 ---
   const END_PUNCT = new Set(["。", "！", "？"]);
   const PAUSE_PUNCT = new Set(["、", "，", "…", " ", " "]);
+  const POLITE_END_WORDS = new Set([
+    "です",
+    "でした",
+    "でしょう",
+    "ます",
+    "ました",
+    "ましょう",
+    "ください",
+    "ございます",
+    "いたします",
+    "おります",
+    "存じます"
+  ]);
+  const SENTENCE_FINAL_PARTICLES = new Set(["か", "ね", "よ"]);
 
+  function endsWithPolite(rawTokens) {
+    let len = rawTokens.length;
+    while (len > 0 && (END_PUNCT.has(rawTokens[len - 1]) || PAUSE_PUNCT.has(rawTokens[len - 1]))) {
+      len -= 1;
+    }
+    if (len === 0) return false;
+
+    if (SENTENCE_FINAL_PARTICLES.has(rawTokens[len - 1])) {
+      len -= 1;
+      if (len === 0) return false;
+    }
+
+    const last1 = rawTokens[len - 1];
+    const last2 = len >= 2 ? rawTokens[len - 2] : "";
+
+    if (POLITE_END_WORDS.has(last1)) return true;
+    if (last2 === "ませ" && last1 === "ん") return true;
+    if (last2 === "まし" && last1 === "た") return true;
+    if (last2 === "でしょ" && last1 === "う") return true;
+    if (last2 === "でし" && last1 === "た") return true;
+
+    return false;
+  }
+
+  // --- マルコフ連鎖モデル構築（単一モデルで常に一定） ---
   function tokenize(str) {
     return str.trim().split(/\s+/).filter(Boolean);
   }
@@ -128,7 +174,6 @@
   }
 
   const corpus = window.KOCHO_CORPUS || {};
-  // sentences を優先し、旧形式（normal + chaos）が残っていても動作させる
   const allSentences = Array.isArray(corpus.sentences)
     ? corpus.sentences
     : [...(corpus.normal || []), ...(corpus.chaos || [])];
@@ -136,6 +181,18 @@
   const model = buildMarkovModel(allSentences);
   const bridgeTokensList = (corpus.bridges || []).map(tokenize).filter((t) => t.length > 0);
   const openingList = (corpus.openings || []).map((s) => s.trim()).filter(Boolean);
+
+  // 最終フォールバック用に「敬体で終わる元文」だけ抽出しておく
+  const politeFallbackSentences = allSentences
+    .map((s) => tokenize(s))
+    .filter((toks) => toks.length >= 2 && endsWithPolite(toks))
+    .map((toks) => {
+      const cleaned = [...toks];
+      if (!END_PUNCT.has(cleaned[cleaned.length - 1])) {
+        cleaned.push("。");
+      }
+      return cleaned.join("");
+    });
 
   const pickRandom = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
@@ -186,8 +243,32 @@
     return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}.${d}`;
   }
 
-  // --- 文生成 ---
-  function chooseNextToken(w1, w2, usedTriples, minLenReached) {
+  // --- 文生成（必ず敬体で終わる） ---
+  function getModelNextCandidates(w1, w2) {
+    const keyTri = w1 && w2 ? `${w1}\t${w2}` : null;
+    if (keyTri && model.tri.has(keyTri)) {
+      return model.tri.get(keyTri);
+    }
+    return w2 ? model.bi.get(w2) || [] : [];
+  }
+
+  function isImmediatePoliteClose(tokens, next) {
+    return END_PUNCT.has(next) && endsWithPolite(tokens);
+  }
+
+  function canClosePolitelyNextStep(tokens, next) {
+    if (END_PUNCT.has(next)) return false;
+    const w2 = tokens[tokens.length - 1];
+    const w1 = tokens.length >= 2 ? tokens[tokens.length - 2] : "";
+    if (!endsWithPolite([w1, w2, next])) return false;
+
+    const afterNext = getModelNextCandidates(w2, next);
+    return afterNext.some((n) => END_PUNCT.has(n));
+  }
+
+  function chooseNextToken(tokens, usedTriples, minLenReached, preferFinish) {
+    const w2 = tokens[tokens.length - 1];
+    const w1 = tokens.length >= 2 ? tokens[tokens.length - 2] : null;
     const keyTri = w1 && w2 ? `${w1}\t${w2}` : null;
     let candidates = [];
 
@@ -201,13 +282,41 @@
 
     if (!candidates.length) return null;
 
-    const filtered = candidates.filter((next) => {
-      if (!minLenReached && END_PUNCT.has(next)) return false;
+    // 敬体でない状態での文末句点は常に除外
+    const baseAllowed = candidates.filter((next) => {
+      if (END_PUNCT.has(next)) {
+        if (!minLenReached) return false;
+        if (!endsWithPolite(tokens)) return false;
+      }
+      return true;
+    });
+
+    if (!baseAllowed.length) return null;
+
+    // ソフトリミット到達後は、1〜2手以内で敬体に閉じられる候補を最優先にする
+    if (preferFinish) {
+      const immediateCloses = baseAllowed.filter((next) =>
+        isImmediatePoliteClose(tokens, next)
+      );
+      if (immediateCloses.length) {
+        return pickRandom(immediateCloses);
+      }
+
+      const nextStepCloses = baseAllowed.filter((next) =>
+        canClosePolitelyNextStep(tokens, next)
+      );
+      if (nextStepCloses.length) {
+        return pickRandom(nextStepCloses);
+      }
+    }
+
+    // 同じ3語ループを避ける
+    const nonLoop = baseAllowed.filter((next) => {
       if (keyTri && usedTriples.has(`${keyTri}\t${next}`)) return false;
       return true;
     });
 
-    const pool = filtered.length ? filtered : candidates;
+    const pool = nonLoop.length ? nonLoop : baseAllowed;
     return pickRandom(pool);
   }
 
@@ -223,13 +332,11 @@
       return "えー、ただいま話の原稿を探しております。";
     }
 
-    let result = "";
-    for (let attempt = 0; attempt < 5; attempt++) {
+    for (let attempt = 0; attempt < MAX_GEN_ATTEMPTS; attempt++) {
       const tokens = [];
       const usedTriples = new Set();
-
-      const minLen = 10;
-      const maxLen = Math.round(30 + Math.random() * 18);
+      const softMaxLen = Math.round(SOFT_MAX_MIN + Math.random() * SOFT_MAX_RANGE);
+      let bridgeRecoverCount = 0;
 
       if (bridgeTokensList.length > 0 && Math.random() < BRIDGE_START_PROB) {
         tokens.push(...pickRandom(bridgeTokensList));
@@ -237,20 +344,33 @@
         tokens.push(...pickRandom(model.starts));
       }
 
-      while (tokens.length < maxLen) {
-        const w2 = tokens[tokens.length - 1];
-        const w1 = tokens.length >= 2 ? tokens[tokens.length - 2] : null;
-        const next = chooseNextToken(w1, w2, usedTriples, tokens.length >= minLen);
+      while (tokens.length < HARD_MAX_TOKENS) {
+        const minLenReached = tokens.length >= MIN_TOKENS;
+        const preferFinish = tokens.length >= softMaxLen;
+        const next = chooseNextToken(tokens, usedTriples, minLenReached, preferFinish);
 
         if (!next) {
-          if (tokens.length < minLen && bridgeTokensList.length > 0 && Math.random() < 0.65) {
+          // 既に敬体で終わっていて最低長を満たしているならここで自然に閉じる
+          if (minLenReached && endsWithPolite(tokens)) {
+            break;
+          }
+          // まだ短くて敬体でない場合は1回だけ繋ぎ言葉で復帰を試みる
+          if (
+            bridgeTokensList.length > 0 &&
+            bridgeRecoverCount < 1 &&
+            tokens.length < softMaxLen - 4
+          ) {
+            const w2 = tokens[tokens.length - 1];
             if (!PAUSE_PUNCT.has(w2) && !END_PUNCT.has(w2)) tokens.push("、");
             tokens.push(...pickRandom(bridgeTokensList));
+            bridgeRecoverCount += 1;
             continue;
           }
           break;
         }
 
+        const w2 = tokens[tokens.length - 1];
+        const w1 = tokens.length >= 2 ? tokens[tokens.length - 2] : null;
         if (w1 && w2) {
           usedTriples.add(`${w1}\t${w2}\t${next}`);
         }
@@ -258,8 +378,9 @@
 
         if (END_PUNCT.has(next)) {
           const keepGoing =
+            !preferFinish &&
             bridgeTokensList.length > 0 &&
-            tokens.length < maxLen - 6 &&
+            tokens.length < softMaxLen - 8 &&
             Math.random() < CONTINUE_PAST_END_PROB;
           if (keepGoing) {
             tokens.push(...pickRandom(bridgeTokensList));
@@ -269,18 +390,33 @@
         }
       }
 
+      // 敬体で終わっていない試行は絶対に採用せずリトライ
+      if (!endsWithPolite(tokens)) continue;
+
       const last = tokens[tokens.length - 1];
       if (!END_PUNCT.has(last)) {
         if (PAUSE_PUNCT.has(last)) tokens.pop();
         tokens.push("。");
       }
 
-      result = tokens.join("").replace(/^([、。！？]+)/, "");
-      if (result && result !== state.lastSentence) break;
+      const result = tokens.join("").replace(/^([、。！？]+)/, "");
+      if (result && result !== state.lastSentence) {
+        state.lastSentence = result;
+        return result;
+      }
     }
 
-    state.lastSentence = result;
-    return result;
+    // 万が一40回の試行がすべて条件外なら、コーパスの敬体文からランダムに採用
+    if (politeFallbackSentences.length > 0) {
+      const diff = politeFallbackSentences.filter((s) => s !== state.lastSentence);
+      const fallback = pickRandom(diff.length ? diff : politeFallbackSentences);
+      state.lastSentence = fallback;
+      return fallback;
+    }
+
+    const emergency = "えー、引き続きよろしくお願いいたします。";
+    state.lastSentence = emergency;
+    return emergency;
   }
 
   // --- 口パク・タイマー制御 ---
