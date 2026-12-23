@@ -10,6 +10,13 @@
   const SPEECH_RATE = 1.0;
   const SPEECH_PITCH = 1.0;
 
+  // 1文字あたりの表示時間（ミリ秒）— 音声OFF時もこの速度を保つ
+  const CHAR_MS = 160;
+  const PAUSE_MS = 260;
+  const END_MS = 320;
+  const CATCH_UP_CHAR_MS = 42;
+  const CATCH_UP_PUNCT_MS = 40;
+
   // マルコフ連鎖の混ざり具合（最初から最後まで一定）
   const BI_JUMP_PROB = 0.30;           // 直前2語(3-gram)から直前1語(2-gram)へ飛び移る確率
   const BRIDGE_START_PROB = 0.22;      // 文頭を繋ぎ言葉にする確率
@@ -121,7 +128,7 @@
   }
 
   const corpus = window.KOCHO_CORPUS || {};
-  // 新形式（sentences）を優先し、旧形式（normal + chaos）が残っていても動作させる
+  // sentences を優先し、旧形式（normal + chaos）が残っていても動作させる
   const allSentences = Array.isArray(corpus.sentences)
     ? corpus.sentences
     : [...(corpus.normal || []), ...(corpus.chaos || [])];
@@ -145,7 +152,8 @@
     lastSentence: "",
     voices: [],
     pendingResolvers: new Set(),
-    activeUtterance: null
+    activeUtterance: null,
+    activeSpeechStatus: null
   };
 
   // --- 音声関連 ---
@@ -304,24 +312,31 @@
     state.pendingResolvers.clear();
   }
 
-  function speakText(text, sessionId, onFinishFlag) {
+  function speakText(text, sessionId, speechStatus) {
     if (state.muted || !("speechSynthesis" in window)) {
-      onFinishFlag.done = true;
+      speechStatus.done = true;
+      speechStatus.silent = true;
       return Promise.resolve();
     }
 
     return new Promise((resolve) => {
+      const utter = new SpeechSynthesisUtterance(text);
       let settled = false;
+
       const finish = () => {
         if (settled) return;
         settled = true;
         clearTimeout(safetyId);
-        onFinishFlag.done = true;
-        state.activeUtterance = null;
+        speechStatus.done = true;
+        if (state.activeSpeechStatus === speechStatus) {
+          state.activeSpeechStatus = null;
+        }
+        if (state.activeUtterance === utter) {
+          state.activeUtterance = null;
+        }
         resolve();
       };
 
-      const utter = new SpeechSynthesisUtterance(text);
       utter.lang = "ja-JP";
       const voice = pickJapaneseVoice();
       if (voice) utter.voice = voice;
@@ -339,6 +354,7 @@
         return;
       }
 
+      state.activeSpeechStatus = speechStatus;
       state.activeUtterance = utter;
       try {
         window.speechSynthesis.speak(utter);
@@ -348,7 +364,7 @@
     });
   }
 
-  // 1文字につき口開け1回 → 口閉じ1回
+  // 1文字につき口開け1回 → 口閉じ1回（音声OFF時は通常速度を維持）
   async function animateSubtitleAndMouth(text, sessionId, speechStatus) {
     el.subtitleText.textContent = "";
     const chars = Array.from(text);
@@ -361,19 +377,21 @@
       state.charCount += 1;
       el.charCount.textContent = String(state.charCount);
 
+      const shouldCatchUp = speechStatus.done && !speechStatus.silent;
       let charMs;
+
       if (PAUSE_PUNCT.has(ch)) {
-        charMs = speechStatus.done ? 40 : 260;
+        charMs = shouldCatchUp ? CATCH_UP_PUNCT_MS : PAUSE_MS;
         setMouth(false);
         const ok = await sleep(charMs, sessionId);
         if (!ok) return false;
       } else if (END_PUNCT.has(ch)) {
-        charMs = speechStatus.done ? 40 : 320;
+        charMs = shouldCatchUp ? CATCH_UP_PUNCT_MS : END_MS;
         setMouth(false);
         const ok = await sleep(charMs, sessionId);
         if (!ok) return false;
       } else {
-        charMs = speechStatus.done ? 42 : 160;
+        charMs = shouldCatchUp ? CATCH_UP_CHAR_MS : CHAR_MS;
         setMouth(true);
         const okOpen = await sleep(charMs * 0.52, sessionId);
         if (!okOpen) return false;
@@ -414,7 +432,7 @@
         state.bestQuote = sentence;
       }
 
-      const speechStatus = { done: false };
+      const speechStatus = { done: false, silent: false };
       const speakPromise = speakText(sentence, sessionId, speechStatus);
       const typePromise = animateSubtitleAndMouth(sentence, sessionId, speechStatus);
 
@@ -431,6 +449,8 @@
 
   // --- 開始 / 終了 ---
   function startSpeech() {
+    state.activeSpeechStatus = null;
+    state.activeUtterance = null;
     if ("speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
@@ -453,7 +473,6 @@
     el.startOverlay.classList.add("hidden");
     el.resultOverlay.classList.add("hidden");
     el.giveUpBtn.disabled = false;
-    el.principalStage.classList.add("is-speaking");
     setMouth(false);
 
     if (state.timerId) clearInterval(state.timerId);
@@ -468,6 +487,9 @@
 
     state.running = false;
     state.sessionId += 1;
+    state.activeSpeechStatus = null;
+    state.activeUtterance = null;
+
     if (state.timerId) {
       clearInterval(state.timerId);
       state.timerId = null;
@@ -478,7 +500,6 @@
       window.speechSynthesis.cancel();
     }
     setMouth(false);
-    el.principalStage.classList.remove("is-speaking");
     el.giveUpBtn.disabled = true;
 
     el.resTime.textContent = formatTime(elapsedMs);
@@ -497,6 +518,9 @@
     state.muted = !state.muted;
     el.muteBtn.textContent = state.muted ? "🔇 音声OFF" : "🔊 音声ON";
     if (state.muted && "speechSynthesis" in window) {
+      if (state.activeSpeechStatus) {
+        state.activeSpeechStatus.silent = true;
+      }
       window.speechSynthesis.cancel();
     }
   });
