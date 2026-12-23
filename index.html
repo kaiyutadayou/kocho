@@ -15,14 +15,9 @@
         <span id="elapsedTime" class="timer-value">00:00.0</span>
       </div>
 
-      <div class="chaos-block">
-        <div class="chaos-top">
-          <span id="phaseBadge" class="phase-badge">待機中</span>
-          <span id="chaosPercent" class="chaos-percent">脱線度 0%</span>
-        </div>
-        <div class="chaos-track" aria-label="脱線度">
-          <div id="chaosBar" class="chaos-fill"></div>
-        </div>
+      <div class="stats-mini">
+        <span class="stat-pill"><strong id="sentenceCount">0</strong> 文</span>
+        <span class="stat-pill"><strong id="charCount">0</strong> 文字</span>
       </div>
 
       <div class="controls-mini">
@@ -31,26 +26,6 @@
       </div>
     </header>
 
-    <!-- 音声・脱線設定バー -->
-    <section class="settings-bar" aria-label="設定">
-      <label class="setting-item">
-        <span>速度 <strong id="rateVal">1.0</strong></span>
-        <input id="rateRange" type="range" min="0.7" max="1.6" step="0.05" value="1.0" />
-      </label>
-      <label class="setting-item">
-        <span>声の高さ <strong id="pitchVal">0.8</strong></span>
-        <input id="pitchRange" type="range" min="0.5" max="1.3" step="0.05" value="0.8" />
-      </label>
-      <label class="setting-item">
-        <span>脱線スピード</span>
-        <select id="chaosSpeedSelect">
-          <option value="0.6">じっくり（約3分〜）</option>
-          <option value="1.0" selected>標準（約1〜2分）</option>
-          <option value="2.5">爆速（約30秒）</option>
-        </select>
-      </label>
-    </section>
-
     <!-- 体育館ステージ -->
     <main class="stage">
       <div class="curtain curtain-left" aria-hidden="true"></div>
@@ -58,8 +33,8 @@
 
       <div id="principalStage" class="principal-wrap">
         <div class="portrait-stack">
-          <img id="mouthCloseImg" class="portrait portrait-close" src="images/mouth_close.png" alt="校長先生（口閉じ）" />
-          <img id="mouthOpenImg" class="portrait portrait-open" src="images/mouth_open.png" alt="校長先生（口開け）" />
+          <img id="mouthCloseImg" class="portrait portrait-close" alt="校長先生（口閉じ）" />
+          <img id="mouthOpenImg" class="portrait portrait-open" alt="校長先生（口開け）" />
         </div>
         <div class="lectern" aria-hidden="true">
           <div class="lectern-top"></div>
@@ -74,7 +49,6 @@
       <section class="subtitle-box" aria-live="polite">
         <div class="subtitle-meta">
           <span class="speaker-name">校長先生</span>
-          <span id="charCountBadge" class="char-badge">0文字 / 0文</span>
         </div>
         <p id="subtitleText" class="subtitle-text">「朝礼をはじめる」を押すとスピーチが始まります。</p>
       </section>
@@ -101,7 +75,7 @@
       <p class="modal-eyebrow">全校朝礼シミュレーター</p>
       <h1>校長先生の長い話</h1>
       <p class="modal-desc">
-        最初はそれらしい訓話から始まりますが、時間が経つにつれて少しずつ脱線し、
+        冒頭の挨拶から始まり、マルコフ連鎖による終わらない朝礼スピーチが続きます。
         あなたが<strong>「もう無理です！」</strong>を押すまで永遠に終わりません。
       </p>
       <p class="modal-note">※音声が出ます。マナーモードや音量にご注意ください。</p>
@@ -126,10 +100,6 @@
         <div>
           <dt>聞いた文字数</dt>
           <dd id="resChars">0文字</dd>
-        </div>
-        <div>
-          <dt>最終脱線度</dt>
-          <dd id="resChaos">0%</dd>
         </div>
       </dl>
       <div class="quote-box">
